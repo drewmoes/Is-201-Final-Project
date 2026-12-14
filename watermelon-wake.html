@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Watermelon Wake | Lake Powell</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --sand: #f4ebdd;
+            --ink: #2d2b27;
+            --rust: #884829;
+            --paper: #fff8eb;
+            --lake: #173f49;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            background: var(--sand);
+            color: var(--ink);
+            font: 1rem/1.55 system-ui, sans-serif;
+        }
+
+        main { max-width: 70rem; margin-inline: auto; padding: clamp(1rem, 4vw, 2.5rem); }
+        a { color: var(--rust); text-underline-offset: 0.2em; }
+        h1, h2 { font-family: Georgia, serif; line-height: 1.1; }
+        h1 { margin: 0.65rem 0 0.4rem; color: var(--rust); font-size: clamp(2.5rem, 8vw, 5rem); }
+        header p { margin: 0 0 1.4rem; }
+
+        .game {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(13.5rem, 16rem);
+            gap: 1rem;
+            align-items: start;
+        }
+
+        .board, .controls {
+            border: 1px solid #c6aa8b;
+            border-radius: 1rem;
+            background: var(--paper);
+            overflow: hidden;
+        }
+
+        .stats {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            gap: 0.4rem 1rem;
+            padding: 0.65rem 1rem;
+            color: var(--lake);
+            font-variant-numeric: tabular-nums;
+        }
+
+        canvas { display: block; width: 100%; height: auto; background: var(--lake); touch-action: none; }
+        #status { min-height: 3.5rem; margin: 0; padding: 0.7rem 1rem; }
+        .controls { padding: 1rem; }
+        .controls h2 { margin: 0 0 0.6rem; color: var(--rust); font-size: 1.5rem; }
+        .controls p { margin: 0 0 0.85rem; }
+        .buttons { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+
+        button {
+            min-height: 2.75rem;
+            padding: 0.35rem 0.7rem;
+            border: 1px solid var(--rust);
+            border-radius: 0.55rem;
+            background: var(--paper);
+            color: var(--rust);
+            font: inherit;
+            font-weight: 650;
+            cursor: pointer;
+        }
+
+        button:disabled { opacity: 0.5; cursor: default; }
+        #start { background: var(--rust); color: #fff8eb; }
+        :focus-visible { outline: 3px solid #155967; outline-offset: 3px; }
+
+        .directions {
+            display: grid;
+            grid-template-columns: repeat(3, 2.75rem);
+            gap: 0.35rem;
+            margin-top: 0.85rem;
+        }
+
+        .directions button:first-child { grid-column: 2; }
+        .directions button:nth-child(2) { grid-column: 1; }
+
+        @media (max-width: 46rem) {
+            .game { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <header>
+            <a href="scratch.html">← Back to Lake Powell</a>
+            <h1>Watermelon Wake</h1>
+            <p>Drive a jet ski around Lake Powell and pick up a crew of wakeboarders, one watermelon at a time.</p>
+        </header>
+        <div class="game">
+            <section class="board" aria-label="Game board">
+                <div class="stats">
+                    <span>Score <strong id="score">0</strong></span>
+                    <span>Riders <strong id="riders">0</strong></span>
+                    <span id="gate-status">Buoy gate open</span>
+                </div>
+                <canvas id="lake" width="768" height="512" aria-label="Lake Powell game board. A teal jet ski tows wakeboarders and collects watermelons."></canvas>
+                <p id="status" role="status">Press Start or use a steering control to launch.</p>
+            </section>
+            <section class="controls" aria-labelledby="instructions">
+                <h2 id="instructions">How to play</h2>
+                <p>Steer with the arrow keys, WASD, the buttons below, or a swipe on the lake.</p>
+                <p>Each watermelon adds a rider and 10 points. Red sandstone rocks appear in random spots as you ride. Avoid them, the shore, the buoys, and your own crew.</p>
+                <p>With a rider in tow, cross between the yellow buoys from either side. You'll slow down and earn 25 points when the whole crew makes it through.</p>
+                <div class="buttons">
+                    <button id="start" type="button">Start</button>
+                    <button id="pause" type="button" disabled>Pause</button>
+                </div>
+                <div class="directions" role="group" aria-label="Steering controls">
+                    <button type="button" data-steer="up" aria-label="Steer up">↑</button>
+                    <button type="button" data-steer="left" aria-label="Steer left">←</button>
+                    <button type="button" data-steer="down" aria-label="Steer down">↓</button>
+                    <button type="button" data-steer="right" aria-label="Steer right">→</button>
+                </div>
+            </section>
+        </div>
+    </main>
+    <script>
+        const columns = 24;
+        const rows = 16;
+        const tile = 32;
+        const gate = { x: 13, y: 8 };
+        const buoys = [{ x: gate.x, y: gate.y - 1 }, { x: gate.x, y: gate.y + 1 }];
+        const gateApproaches = [{ x: gate.x - 1, y: gate.y }, { x: gate.x + 1, y: gate.y }];
+        const directions = {
+            up: { x: 0, y: -1 },
+            down: { x: 0, y: 1 },
+            left: { x: -1, y: 0 },
+            right: { x: 1, y: 0 }
+        };
+        const directionKeys = {
+            ArrowUp: "up", w: "up", ArrowDown: "down", s: "down",
+            ArrowLeft: "left", a: "left", ArrowRight: "right", d: "right"
+        };
+        const lake = document.getElementById("lake");
+        const water = lake.getContext("2d");
+        const scoreLabel = document.getElementById("score");
+        const ridersLabel = document.getElementById("riders");
+        const gateLabel = document.getElementById("gate-status");
+        const status = document.getElementById("status");
+        const startButton = document.getElementById("start");
+        const pauseButton = document.getElementById("pause");
+
+        let crew, rocks, heading, nextHeading, melon, score, state, timer, gateDirection, gateCleared, slowMoves;
+        let rockCountdown, swipeStart;
+
+        function sameCell(first, second) {
+            return first.x === second.x && first.y === second.y;
+        }
+
+        function resetGame() {
+            clearTimeout(timer);
+            crew = [{ x: 3, y: gate.y }];
+            rocks = [];
+            rockCountdown = nextRockDelay();
+            heading = directions.right;
+            nextHeading = null;
+            melon = { x: 7, y: gate.y };
+            score = 0;
+            gateDirection = 0;
+            gateCleared = false;
+            slowMoves = 0;
+            setState("ready", "Press Start or use a steering control to launch.");
+            updateBoard();
+        }
+
+        function setState(nextState, message) {
+            state = nextState;
+            status.textContent = message;
+            startButton.textContent = state === "running" || state === "paused" ? "Restart" :
+                state === "finished" ? "Play again" : "Start";
+            pauseButton.textContent = state === "paused" ? "Resume" : "Pause";
+            pauseButton.disabled = state !== "running" && state !== "paused";
+        }
+
+        function startGame() {
+            setState("running", "Collect watermelons and lead your crew through the buoy gate.");
+            scheduleMove();
+        }
+
+        function steer(name) {
+            if (state === "ready") startGame();
+            if (state !== "running" || nextHeading) return;
+            const direction = directions[name];
+            if (direction === heading || (crew.length > 1 && direction.x === -heading.x && direction.y === -heading.y)) return;
+            nextHeading = direction;
+        }
+
+        function scheduleMove() {
+            const delay = slowMoves > 0 ? 300 : Math.max(100, 200 - (crew.length - 1) * 5);
+            timer = setTimeout(() => move(delay), delay);
+        }
+
+        function move(elapsed) {
+            heading = nextHeading || heading;
+            nextHeading = null;
+            const head = crew[0];
+            const next = { x: head.x + heading.x, y: head.y + heading.y };
+            const growing = sameCell(next, melon);
+            const towLine = growing ? crew : crew.slice(0, -1);
+            const onShore = next.x < 0 || next.x >= columns || next.y < 0 || next.y >= rows;
+            const hitRock = rocks.some(rock => sameCell(next, rock));
+
+            if (onShore || hitRock || buoys.some(buoy => sameCell(next, buoy)) || towLine.some(rider => sameCell(next, rider))) {
+                setState("finished", hitRock ? "You hit a sandstone rock! Press Play again." :
+                    "You crashed! Press Play again to launch a new run.");
+                return;
+            }
+
+            crew.unshift(next);
+            if (growing) {
+                score += 10;
+                melon = randomOpenCell();
+            } else {
+                crew.pop();
+            }
+
+            if (slowMoves > 0) slowMoves -= 1;
+            if (melon) updateRocks(elapsed);
+            checkGate(next);
+            updateBoard();
+
+            if (melon) {
+                scheduleMove();
+            } else {
+                setState("finished", "You collected every available watermelon. Play again?");
+            }
+        }
+
+        function nextRockDelay() {
+            return 3000 + Math.floor(Math.random() * 3001);
+        }
+
+        function updateRocks(elapsed) {
+            rockCountdown -= elapsed;
+            if (rockCountdown > 0) return;
+
+            rockCountdown = nextRockDelay();
+            const head = crew[0];
+            const ahead = { x: head.x + heading.x, y: head.y + heading.y };
+            const rock = randomOpenCell([melon, ahead, ...gateApproaches]);
+            if (rock) {
+                rocks.push(rock);
+                status.textContent = "A sandstone rock appeared. Steer around it!";
+            }
+        }
+
+        function randomOpenCell(excluded = []) {
+            const occupied = [gate, ...buoys, ...crew, ...rocks, ...excluded];
+            const openWater = [];
+            for (let y = 0; y < rows; y += 1) {
+                for (let x = 0; x < columns; x += 1) {
+                    const cell = { x, y };
+                    if (!occupied.some(taken => sameCell(cell, taken))) openWater.push(cell);
+                }
+            }
+            return openWater[Math.floor(Math.random() * openWater.length)] || null;
+        }
+
+        function checkGate(head) {
+            if (gateCleared) return;
+
+            if (gateDirection !== 0) {
+                if (gateDirection * (head.x - gate.x) <= 0) {
+                    gateDirection = 0;
+                    status.textContent = "Take another pass through the middle of the buoy gate.";
+                } else if (crew.every(rider => gateDirection * (rider.x - gate.x) > 0)) {
+                    gateCleared = true;
+                    gateDirection = 0;
+                    score += 25;
+                    status.textContent = "Your whole crew cleared the no-wake zone. +25 points!";
+                }
+                return;
+            }
+
+            if (crew.length > 1 && heading.x !== 0 && sameCell(head, gate)) {
+                gateDirection = heading.x;
+                slowMoves = 7;
+                status.textContent = "No wake! Keep going until the last rider clears the gate.";
+            }
+        }
+
+        function updateBoard() {
+            scoreLabel.textContent = score;
+            ridersLabel.textContent = crew.length - 1;
+            gateLabel.textContent = gateCleared ? "Gate cleared ✓" : gateDirection ? "No wake" : "Buoy gate open";
+            draw();
+        }
+
+        function localArtwork(cell, paint) {
+            water.save();
+            water.translate(cell.x * tile + tile / 2, cell.y * tile + tile / 2);
+            paint();
+            water.restore();
+        }
+
+        function draw() {
+            water.fillStyle = "#173f49";
+            water.fillRect(0, 0, lake.width, lake.height);
+            water.strokeStyle = "#6da4ab30";
+            water.lineWidth = 1;
+            water.beginPath();
+            for (let x = tile; x < lake.width; x += tile) {
+                water.moveTo(x, 0);
+                water.lineTo(x, lake.height);
+            }
+            for (let y = tile; y < lake.height; y += tile) {
+                water.moveTo(0, y);
+                water.lineTo(lake.width, y);
+            }
+            water.stroke();
+            water.strokeStyle = "#d19a62";
+            water.lineWidth = 4;
+            water.strokeRect(2, 2, lake.width - 4, lake.height - 4);
+
+            water.fillStyle = gateCleared ? "#71d7b266" : "#f6cc644d";
+            water.fillRect(gate.x * tile, gate.y * tile, tile, tile);
+            buoys.forEach(buoy => localArtwork(buoy, () => {
+                water.fillStyle = "#f6cc64";
+                water.beginPath();
+                water.arc(0, 0, 8, 0, Math.PI * 2);
+                water.fill();
+                water.fillStyle = "#84492c";
+                water.fillRect(-6, -1, 12, 3);
+            }));
+
+            rocks.forEach(rock => localArtwork(rock, () => {
+                water.fillStyle = "#d66a48";
+                water.beginPath();
+                water.moveTo(-12, 9);
+                water.lineTo(-8, -5);
+                water.lineTo(-1, -11);
+                water.lineTo(8, -7);
+                water.lineTo(12, 9);
+                water.closePath();
+                water.fill();
+                water.fillStyle = "#f3a678";
+                water.fillRect(-5, -4, 12, 3);
+                water.fillStyle = "#9c4937";
+                water.fillRect(-9, 4, 18, 3);
+            }));
+
+            if (melon) localArtwork(melon, () => {
+                water.fillStyle = "#a8da86";
+                water.beginPath();
+                water.arc(0, -3, 12, 0, Math.PI);
+                water.fill();
+                water.fillStyle = "#ff777c";
+                water.beginPath();
+                water.arc(0, -3, 9, 0, Math.PI);
+                water.fill();
+                water.fillStyle = "#4d2f30";
+                water.fillRect(-4, 0, 2, 3);
+                water.fillRect(2, 0, 2, 3);
+            });
+
+            if (crew.length > 1) {
+                water.strokeStyle = "#f9eac5";
+                water.lineWidth = 1.5;
+                water.beginPath();
+                crew.forEach((rider, index) => {
+                    const x = rider.x * tile + tile / 2;
+                    const y = rider.y * tile + tile / 2;
+                    if (index === 0) water.moveTo(x, y);
+                    else water.lineTo(x, y);
+                });
+                water.stroke();
+            }
+
+            crew.slice(1).forEach(rider => localArtwork(rider, () => {
+                water.fillStyle = "#ff956f";
+                water.fillRect(-8, 4, 16, 4);
+                water.fillStyle = "#fff1d0";
+                water.fillRect(-3, -4, 6, 8);
+                water.beginPath();
+                water.arc(0, -7, 3, 0, Math.PI * 2);
+                water.fill();
+            }));
+
+            localArtwork(crew[0], () => {
+                water.rotate(Math.atan2(heading.y, heading.x));
+                water.fillStyle = "#82e6d0";
+                water.beginPath();
+                water.moveTo(13, 0);
+                water.lineTo(4, -7);
+                water.lineTo(-10, -7);
+                water.lineTo(-10, 7);
+                water.lineTo(4, 7);
+                water.closePath();
+                water.fill();
+                water.fillStyle = "#153e49";
+                water.fillRect(-6, -3, 9, 6);
+            });
+        }
+
+        startButton.addEventListener("click", () => {
+            resetGame();
+            startGame();
+        });
+
+        pauseButton.addEventListener("click", () => {
+            if (state === "paused") {
+                startGame();
+            } else if (state === "running") {
+                clearTimeout(timer);
+                setState("paused", "Paused. Press Resume when you're ready.");
+            }
+        });
+
+        document.querySelectorAll("[data-steer]").forEach(button => {
+            button.addEventListener("click", () => steer(button.dataset.steer));
+        });
+
+        document.addEventListener("keydown", event => {
+            if (event.altKey || event.ctrlKey || event.metaKey) return;
+            const name = directionKeys[event.key] || directionKeys[event.key.toLowerCase()];
+            if (name) {
+                event.preventDefault();
+                steer(name);
+            }
+        });
+
+        lake.addEventListener("pointerdown", event => {
+            if (event.pointerType !== "touch" || !event.isPrimary) return;
+            swipeStart = { x: event.clientX, y: event.clientY };
+            lake.setPointerCapture(event.pointerId);
+        });
+        lake.addEventListener("pointercancel", () => { swipeStart = null; });
+        lake.addEventListener("pointerup", event => {
+            if (event.pointerType !== "touch" || !event.isPrimary || !swipeStart) return;
+            const x = event.clientX - swipeStart.x;
+            const y = event.clientY - swipeStart.y;
+            swipeStart = null;
+            if (Math.max(Math.abs(x), Math.abs(y)) < 14) return;
+            if (Math.abs(x) > Math.abs(y)) steer(x > 0 ? "right" : "left");
+            else steer(y > 0 ? "down" : "up");
+        });
+
+        resetGame();
+    </script>
+</body>
+</html>

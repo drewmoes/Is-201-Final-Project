@@ -1,0 +1,72 @@
+body {
+    margin: 0;
+    background-color: #f4ebdd;
+    color: #2d2b27;
+    font-family: Georgia, serif;
+    font-size: 1.25rem;
+    line-height: 1.6;
+}
+
+.scratch-page {
+    box-sizing: border-box;
+    max-width: calc(1000px + 4rem);
+    margin: 2rem auto;
+    padding: clamp(1rem, 4vw, 2rem);
+    text-align: center;
+}
+
+.scratch-page h1 {
+    margin: 0;
+    color: #884829;
+    font-size: clamp(2.25rem, 7vw, 3rem);
+    line-height: 1.15;
+}
+
+.scratch-photo,
+.scratch-details,
+.scratch-links {
+    max-width: 1000px;
+    margin-inline: auto;
+}
+
+.scratch-photo img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 0.75rem;
+}
+
+.scratch-links {
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid #a68e71;
+}
+
+.scratch-links a,
+.scratch-details h2,
+a[href="#packing-list"] {
+    color: #884829;
+}
+
+.scratch-links a,
+#packing-list,
+a[href="#packing-list"] {
+    color: #884829;
+}
+
+.scratch-details {
+    text-align: left;
+}
+
+.scratch-video h2,
+a[href="#lake-powell-video"] {
+    color: #884829;
+}
+
+.scratch-video iframe {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    margin-inline: auto;
+    border: 0;
+}
